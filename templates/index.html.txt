@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>МикроБлог</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; background: #f4f4f9; }
+        .block { background: white; padding: 15px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); }
+        .post { border-left: 5px solid #007bff; padding-left: 10px; margin-bottom: 15px; }
+        .tag { background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-size: 12px; margin-right: 5px; cursor: pointer; }
+        .private { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>📝 Единая Web-страница Блога</h1>
+
+    <!-- Авторизация -->
+    <div class="block">
+        <h3>Вход / Регистрация</h3>
+        <form id="authForm">
+            <input type="text" name="username" placeholder="Логин" required>
+            <input type="password" name="password" placeholder="Пароль" required>
+            <button type="button" onclick="handleAuth('/auth/login')">Войти</button>
+            <button type="button" onclick="handleAuth('/auth/register')">Регистрация</button>
+            <button type="button" onclick="handleAuth('/auth/logout')">Выйти</button>
+        </form>
+    </div>
+
+    <!-- Создание поста -->
+    <div class="block">
+        <h3>Написать пост</h3>
+        <form id="postForm">
+            <input type="text" name="title" placeholder="Заголовок" required><br><br>
+            <textarea name="content" placeholder="Текст поста" required></textarea><br><br>
+            <input type="text" name="tags_raw" placeholder="Теги (через запятую)"><br><br>
+            <label><input type="checkbox" name="is_private" value="true"> Скрытый пост (только для подписчиков)</label><br><br>
+            <button type="button" onclick="submitPost()">Опубликовать</button>
+        </form>
+    </div>
+
+    <!-- Подписка -->
+    <div class="block">
+        <h3>Подписка на автора</h3>
+        <form id="subForm">
+            <input type="text" name="author_name" placeholder="Имя автора" required>
+            <button type="button" onclick="subscribe()">Подписаться</button>
+        </form>
+    </div>
+
+    <!-- Ленты -->
+    <button onclick="loadPosts()">Обновить общую ленту</button>
+    <button onclick="loadFeed()">Показать ленту подписок</button>
+    <input type="text" id="tagFilter" placeholder="Фильтр по тегу"><button onclick="loadPosts(document.getElementById('tagFilter').value)">Искать</button>
+
+    <h2>Лента постов</h2>
+    <div id="postsContainer" class="block"></div>
+
+    <script>
+        async function handleAuth(url) {
+            const formData = new FormData(document.getElementById('authForm'));
+            await fetch(url, { method: 'POST', body: formData });
+            location.reload();
+        }
+
+        async function submitPost() {
+            const formData = new FormData(document.getElementById('postForm'));
+            await fetch('/posts/create', { method: 'POST', body: formData });
+            loadPosts();
+        }
+
+        async function subscribe() {
+            const formData = new FormData(document.getElementById('subForm'));
+            await fetch('/users/subscribe', { method: 'POST', body: formData });
+            alert("Запрос на подписку выполнен!");
+        }
+
+        async function loadPosts(tag = '') {
+            const res = await fetch(`/posts${tag ? '?tag=' + tag : ''}`);
+            const data = await res.get_json() || await res.json();
+            renderPosts(data, true);
+        }
+
+        async function loadFeed() {
+            const res = await fetch('/posts/feed');
+            if(res.status === 401) return alert("Авторизуйтесь!");
+            const data = await res.get_json() || await res.json();
+            renderPosts(data, false);
+        }
+
+        function renderPosts(posts, isPublic) {
+            const container = document.getElementById('postsContainer');
+            container.innerHTML = '';
+            posts.forEach(p => {
+                let tagsHtml = p.tags.map(t => `<span class="tag" onclick="loadPosts('${t}')">#${t}</span>`).join('');
+                let commentsHtml = (p.comments || []).map(c => `<p style="font-size:13px; margin:2px 0;"><b>${c.author}:</b> ${c.text}</p>`).join('');
+                
+                container.innerHTML += `
+                    <div class="post">
+                        <h4>${p.title} ${p.is_private ? '<span class="private">[Скрытый]</span>' : ''}</h4>
+                        <p>${p.content}</p>
+                        <p><small>Автор: <b>${p.author}</b></small></p>
+                        <div>${tagsHtml}</div>
+                        ${isPublic ? `
+                            <div style="margin-top:10px; background:#f9f9f9; padding:5px;">
+                                <h5>Комментарии:</h5>
+                                ${commentsHtml}
+                                <input type="text" id="comm_${p.id}" placeholder="Ваш комментарий">
+                                <button onclick="addComment(${p.id})">Отправить</button>
+                            </div>
+                            <hr>
+                            <button onclick="deletePost(${p.id})">Удалить</button>
+                        ` : ''}
+                    </div>
+                `;
+            });
+        }
+
+        async function addComment(postId) {
+            const text = document.getElementById(`comm_${postId}`).value;
+            const formData = new FormData();
+            formData.append('text', text);
+            await fetch(`/posts/comment/${postId}`, { method: 'POST', body: formData });
+            loadPosts();
+        }
+
+        async function deletePost(postId) {
+            await fetch(`/posts/delete/${postId}`, { method: 'POST' });
+            loadPosts();
+        }
+
+        loadPosts();
+    </script>
+</body>
+</html>
